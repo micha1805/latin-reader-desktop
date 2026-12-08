@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+dist/
+build/
+
+# Piper voices are copyrighted. Never commit the model or its config.
+*.onnx
+*.onnx.json
+models/*
+!models/README.md
+
+LatinReader.log
+*.wav
