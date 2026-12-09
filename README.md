@@ -85,3 +85,7 @@ If something goes wrong, details are written to:
 - **Playback → Play / Pause** is Command-Return. **Playback → Stop** is Command-Period.
 
 The app sends the spelling, including macrons, to your Piper voice. Pronunciation is whatever that voice does.
+
+## Roadmap
+
+- **Voice picker:** choose the reading voice from a list of installed voice models (for example several Piper voices in the `models` folder or in Application Support), instead of a single model.
