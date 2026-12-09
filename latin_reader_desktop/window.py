@@ -1,4 +1,4 @@
-"""The single window: text, Play/Pause, Stop, and the voice-model menu."""
+"""The single window: text, Play/Pause, Stop, voice settings, and the voice-model menu."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSlider,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -42,6 +44,25 @@ from latin_reader_desktop.sentences import (
     split_sentences,
 )
 from latin_reader_desktop.synthesizer import PiperSynthesizer
+from latin_reader_desktop.voice_settings import (
+    COMMA_PAUSE_MAX,
+    NOISE_SCALE_MAX,
+    NOISE_W_MAX,
+    SENTENCE_PAUSE_MAX,
+    SPEED_SLIDER_MAX,
+    ModelVoiceDefaults,
+    QtSettingsStore,
+    VoicePreferences,
+    fallback_model_defaults,
+    format_amount,
+    format_seconds,
+    format_speed,
+    length_scale_to_slider,
+    model_defaults_from_path,
+    slider_to_length_scale,
+    slider_to_unit,
+    unit_to_slider,
+)
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +132,197 @@ class _Settings:
         self._settings.setValue("prompted_for_model", True)
         self._settings.sync()
 
+    @property
+    def qt(self):
+        """The underlying QSettings object. Voice sliders share this file."""
+        return self._settings
+
+
+class VoiceSettingsPanel(QWidget):
+    """Five sliders and a reset button. Hidden until the user opens it."""
+
+    changed = Signal()
+
+    def __init__(self, preferences: VoicePreferences) -> None:
+        super().__init__()
+        self._preferences = preferences
+        self._syncing = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 0, 0, 0)
+        layout.setSpacing(4)
+
+        self.speed_slider, self.speed_value = self._add_slider(
+            layout,
+            "Speed",
+            "How fast the voice reads. Left is slower, right is faster. 100% is the normal pace.",
+            0,
+            SPEED_SLIDER_MAX,
+            self._on_speed,
+            ends=("Slower", "Faster"),
+        )
+        self.expressiveness_slider, self.expressiveness_value = self._add_slider(
+            layout,
+            "Expressiveness",
+            "How much the tone of the voice varies. Higher is more varied.",
+            0,
+            120,
+            self._on_expressiveness,
+        )
+        self.rhythm_slider, self.rhythm_value = self._add_slider(
+            layout,
+            "Rhythm variation",
+            "How much the timing of the words varies. Higher is less even.",
+            0,
+            150,
+            self._on_rhythm,
+        )
+        self.comma_slider, self.comma_value = self._add_slider(
+            layout,
+            "Comma pause",
+            "Silence after a comma. Zero reads the sentence straight through.",
+            0,
+            100,
+            self._on_comma,
+        )
+        self.sentence_slider, self.sentence_value = self._add_slider(
+            layout,
+            "Sentence pause",
+            "Silence after each sentence.",
+            0,
+            200,
+            self._on_sentence,
+        )
+        self.reset_button = QPushButton("Reset to defaults")
+        self.reset_button.setToolTip(
+            "Speed 100%, comma pause 0.25 seconds, sentence pause 0.6 seconds, "
+            "and the voice file's own expressiveness and rhythm."
+        )
+        self.reset_button.clicked.connect(self._on_reset)
+        layout.addWidget(self.reset_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.sync()
+
+    def sync(self) -> None:
+        """Show the saved values. Does not count as the user moving a slider."""
+        voice = self._preferences.resolved()
+        self._syncing = True
+        try:
+            self._show(
+                self.speed_slider,
+                self.speed_value,
+                length_scale_to_slider(voice.length_scale),
+                format_speed(voice.length_scale),
+            )
+            self._show(
+                self.expressiveness_slider,
+                self.expressiveness_value,
+                unit_to_slider(voice.noise_scale, NOISE_SCALE_MAX, 120),
+                format_amount(voice.noise_scale),
+            )
+            self._show(
+                self.rhythm_slider,
+                self.rhythm_value,
+                unit_to_slider(voice.noise_w_scale, NOISE_W_MAX, 150),
+                format_amount(voice.noise_w_scale),
+            )
+            self._show(
+                self.comma_slider,
+                self.comma_value,
+                unit_to_slider(voice.comma_pause, COMMA_PAUSE_MAX, 100),
+                format_seconds(voice.comma_pause),
+            )
+            self._show(
+                self.sentence_slider,
+                self.sentence_value,
+                unit_to_slider(voice.sentence_pause, SENTENCE_PAUSE_MAX, 200),
+                format_seconds(voice.sentence_pause),
+            )
+        finally:
+            self._syncing = False
+
+    def _add_slider(
+        self,
+        layout: QVBoxLayout,
+        title: str,
+        tooltip: str,
+        minimum: int,
+        maximum: int,
+        handler,
+        ends: tuple[str, str] | None = None,
+    ) -> tuple[QSlider, QLabel]:
+        header = QHBoxLayout()
+        name = QLabel(title)
+        value = QLabel()
+        value.setMinimumWidth(72)
+        value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        header.addWidget(name)
+        header.addStretch(1)
+        header.addWidget(value)
+        layout.addLayout(header)
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(minimum, maximum)
+        slider.setToolTip(tooltip)
+        slider.setAccessibleName(title)
+        if ends is None:
+            layout.addWidget(slider)
+        else:
+            row = QHBoxLayout()
+            left = QLabel(ends[0])
+            right = QLabel(ends[1])
+            left.setToolTip(tooltip)
+            right.setToolTip(tooltip)
+            row.addWidget(left)
+            row.addWidget(slider, stretch=1)
+            row.addWidget(right)
+            layout.addLayout(row)
+        slider.valueChanged.connect(handler)
+        return slider, value
+
+    def _show(self, slider: QSlider, label: QLabel, position: int, text: str) -> None:
+        slider.blockSignals(True)
+        slider.setValue(position)
+        slider.blockSignals(False)
+        label.setText(text)
+
+    def _on_speed(self, slider_value: int) -> None:
+        if self._syncing:
+            return
+        self._preferences.set_length_scale(slider_to_length_scale(slider_value))
+        self.speed_value.setText(format_speed(self._preferences.resolved().length_scale))
+        self.changed.emit()
+
+    def _on_expressiveness(self, slider_value: int) -> None:
+        if self._syncing:
+            return
+        self._preferences.set_noise_scale(slider_to_unit(slider_value, NOISE_SCALE_MAX, 120))
+        self.expressiveness_value.setText(format_amount(self._preferences.resolved().noise_scale))
+        self.changed.emit()
+
+    def _on_rhythm(self, slider_value: int) -> None:
+        if self._syncing:
+            return
+        self._preferences.set_noise_w_scale(slider_to_unit(slider_value, NOISE_W_MAX, 150))
+        self.rhythm_value.setText(format_amount(self._preferences.resolved().noise_w_scale))
+        self.changed.emit()
+
+    def _on_comma(self, slider_value: int) -> None:
+        if self._syncing:
+            return
+        self._preferences.set_comma_pause(slider_to_unit(slider_value, COMMA_PAUSE_MAX, 100))
+        self.comma_value.setText(format_seconds(self._preferences.resolved().comma_pause))
+        self.changed.emit()
+
+    def _on_sentence(self, slider_value: int) -> None:
+        if self._syncing:
+            return
+        self._preferences.set_sentence_pause(slider_to_unit(slider_value, SENTENCE_PAUSE_MAX, 200))
+        self.sentence_value.setText(format_seconds(self._preferences.resolved().sentence_pause))
+        self.changed.emit()
+
+    def _on_reset(self) -> None:
+        self._preferences.reset()
+        self.sync()
+        self.changed.emit()
+
 
 class MainWindow(QMainWindow):
     """Paste Latin, press Play, and the highlighted sentence is read aloud.
@@ -133,6 +345,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(640, 480)
 
         self._settings = _Settings()
+        self._preferences = VoicePreferences(
+            QtSettingsStore(self._settings.qt),
+            self._model_voice_defaults(),
+        )
         self._signals = _Signals()
         self._engine = Engine(self._synthesize, play_pcm, _Bridge(self._signals))
         self._synth: PiperSynthesizer | None = None
@@ -177,12 +393,31 @@ class MainWindow(QMainWindow):
         controls.addWidget(self.stop_button)
         controls.addStretch(1)
 
+        self.voice_settings_panel = VoiceSettingsPanel(self._preferences)
+        self.voice_settings_button = QToolButton()
+        self.voice_settings_button.setText("Voice settings")
+        self.voice_settings_button.setCheckable(True)
+        self.voice_settings_button.setChecked(False)
+        self.voice_settings_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.voice_settings_button.setArrowType(Qt.ArrowType.RightArrow)
+        self.voice_settings_button.setAutoRaise(True)
+        self.voice_settings_button.setToolTip("Speed, pauses, and how varied the voice sounds.")
+        self.voice_settings_button.toggled.connect(self._on_voice_toggle)
+        self.voice_settings_panel.setVisible(False)
+        self.voice_settings_panel.changed.connect(self._on_voice_settings_changed)
+        self._invalidate_timer = QTimer(self)
+        self._invalidate_timer.setSingleShot(True)
+        self._invalidate_timer.setInterval(150)
+        self._invalidate_timer.timeout.connect(self._engine.invalidate_lookahead)
+
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.setContentsMargins(16, 16, 16, 12)
         layout.setSpacing(10)
         layout.addLayout(controls)
         layout.addWidget(self.editor, stretch=1)
+        layout.addWidget(self.voice_settings_button)
+        layout.addWidget(self.voice_settings_panel)
         self.setCentralWidget(central)
 
         self._voice_label = QLabel("No voice model")
@@ -231,7 +466,7 @@ class MainWindow(QMainWindow):
         synth = self._synth
         if synth is None:
             raise RuntimeError("No voice is loaded. Use Voice → Choose voice model…")
-        return synth.synthesize(text)
+        return synth.synthesize(text, self._preferences.resolved())
 
     def _current_model(self) -> VoiceModel | None:
         return resolve_voice(
@@ -328,15 +563,34 @@ class MainWindow(QMainWindow):
 
     def _refresh_voice_label(self) -> None:
         model = self._current_model()
+        defaults_changed = self._preferences.set_model_defaults(self._model_voice_defaults())
         if model is None:
             self._voice_label.setText("No voice model")
             self._voice_label.setToolTip(
                 "Use Voice → Choose voice model… or copy orberg.onnx and "
                 "orberg.onnx.json into ~/Library/Application Support/LatinReader/"
             )
-            return
-        self._voice_label.setText(model.label)
-        self._voice_label.setToolTip(display_path(model.onnx))
+        else:
+            self._voice_label.setText(model.label)
+            self._voice_label.setToolTip(display_path(model.onnx))
+        if defaults_changed:
+            self.voice_settings_panel.sync()
+
+    def _model_voice_defaults(self) -> ModelVoiceDefaults:
+        model = self._current_model()
+        if model is None:
+            return fallback_model_defaults()
+        return model_defaults_from_path(model.config)
+
+    def _on_voice_toggle(self, open_panel: bool) -> None:
+        self.voice_settings_panel.setVisible(open_panel)
+        self.voice_settings_button.setArrowType(
+            Qt.ArrowType.DownArrow if open_panel else Qt.ArrowType.RightArrow
+        )
+
+    def _on_voice_settings_changed(self) -> None:
+        """The sentence already playing keeps its audio. Later ones are made again."""
+        self._invalidate_timer.start()
 
     def _on_play_pause(self) -> None:
         if self._closing or self._loading:

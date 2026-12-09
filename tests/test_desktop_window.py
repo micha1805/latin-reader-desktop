@@ -58,3 +58,30 @@ def test_click_chooses_the_sentence_and_leaves_the_caret_where_you_clicked(qapp)
     assert window._play_index == 1
     assert window._sentences[1].text == "Bbb."
     window.close()
+
+
+def test_voice_settings_open_at_the_reference_pace_and_reset(qapp) -> None:
+    window = MainWindow()
+    window.show()
+    window.voice_settings_button.setChecked(True)
+    qapp.processEvents()
+    assert window.voice_settings_panel.isVisible()
+    assert window.voice_settings_panel.speed_value.text() == "100%"
+    assert window.voice_settings_panel.comma_value.text() == "0.25 s"
+    assert window.voice_settings_panel.sentence_value.text() == "0.60 s"
+    assert window._preferences.resolved().length_scale == 1.0
+    assert window._preferences.resolved().noise_scale == 0.667
+    assert window._preferences.resolved().noise_w_scale == 0.8
+
+    window.voice_settings_panel.speed_slider.setValue(0)
+    qapp.processEvents()
+    assert window._preferences.resolved().length_scale == 1.6
+    assert window.voice_settings_panel.speed_value.text() != "100%"
+
+    window.voice_settings_panel.reset_button.click()
+    qapp.processEvents()
+    assert window._preferences.resolved().length_scale == 1.0
+    assert window._preferences.resolved().comma_pause == 0.25
+    assert window._preferences.resolved().sentence_pause == 0.6
+    assert window.voice_settings_panel.speed_value.text() == "100%"
+    window.close()

@@ -254,6 +254,43 @@ def test_soft_wrapped_sentence_is_spoken_as_one_sentence() -> None:
         engine.shutdown()
 
 
+def test_changing_voice_settings_resynthesizes_queued_sentences() -> None:
+    calls: list[str] = []
+    played: list[str] = []
+    first_playing = threading.Event()
+    release = threading.Event()
+    listener = _Listener()
+
+    def synthesize(text: str):
+        calls.append(text)
+        return text, 22050
+
+    def play(samples, _rate, _run_event, stop_event) -> None:
+        played.append(samples)
+        if samples == "Aaa.":
+            first_playing.set()
+            while not release.is_set() and not stop_event.is_set():
+                stop_event.wait(0.01)
+        if stop_event.is_set():
+            return
+
+    engine = Engine(synthesize, play, listener)
+    try:
+        engine.prepare(split_sentences("Aaa. Bbb."), 0)
+        engine.play()
+        assert first_playing.wait(timeout=2)
+        _wait_until(lambda: "Bbb." in calls)
+        engine.invalidate_lookahead()
+        _wait_until(lambda: calls.count("Bbb.") >= 2)
+        release.set()
+        assert listener.done.wait(timeout=3)
+        assert played == ["Aaa.", "Bbb."]
+        assert listener.errors == []
+    finally:
+        release.set()
+        engine.shutdown()
+
+
 def test_seek_while_playing_jumps_to_that_sentence() -> None:
     listener = _Listener()
     events: list[tuple[str, str]] = []
