@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 
 from latin_reader_desktop.model_locator import VoiceModel
+from latin_reader_desktop.sentences import spoken_text
 
 log = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ class PiperSynthesizer:
         """Return ``(int16 mono samples, sample_rate)`` for one sentence."""
         import numpy as np
 
-        text = " ".join(text.split())
+        text = spoken_text(text)
         if not text:
             return np.zeros(0, dtype=np.int16), 22050
 

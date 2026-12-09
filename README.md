@@ -80,7 +80,7 @@ If something goes wrong, details are written to:
 - While audio is stopped, you can type and paste. A click chooses the sentence **Play** will start from, and the text cursor stays where you clicked. Dragging a selection does not change the sentence.
 - While audio is playing or paused, the text is locked. Click another sentence to jump there.
 - When the passage finishes, **Play** starts again from the top.
-- A new line starts a new sentence, so a title or a verse line is read on its own. A blank line is skipped. Inside a line, a sentence ends at `.` `?` `!` or `;`. A period after a single letter, a number, or a short form such as `M.` or `etc.` stays with the rest of the line.
+- A sentence ends at `.` `?` `!` `;` `:` or an ellipsis (`…` or `...`). A closing quote or bracket after that mark stays with the sentence, as in `est."`. A blank line ends a sentence too, and the blank line is skipped. A single line break inside a paragraph is read as a space, so pasted text that wraps at the edge of the page stays one sentence. The highlight covers the whole sentence, including the wrapped lines. A period after a single letter, a number, or a short form such as `M.` or `etc.` stays with the rest of the paragraph.
 - **Playback → Play / Pause** is Command-Return. **Playback → Stop** is Command-Period.
 
 The app sends the spelling, including macrons, to your Piper voice. Pronunciation is whatever that voice does.
