@@ -1,0 +1,7 @@
+# Libraries for the Latin Reader window. The voice model is not a dependency.
+# PySide6-Essentials is the window toolkit without the extra Qt modules.
+PySide6-Essentials>=6.6
+piper-tts>=1.9
+sounddevice>=0.4.6
+numpy>=1.26
+pyinstaller>=6.3
