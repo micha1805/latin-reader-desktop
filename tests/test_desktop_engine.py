@@ -229,6 +229,31 @@ def test_seek_while_paused_starts_the_new_sentence_on_play() -> None:
         engine.shutdown()
 
 
+def test_soft_wrapped_sentence_is_spoken_as_one_sentence() -> None:
+    played: list[str] = []
+    listener = _Listener()
+
+    def synthesize(text: str):
+        return text, 22050
+
+    def play(samples, _rate, run_event, stop_event) -> None:
+        assert run_event.wait(timeout=2)
+        if stop_event.is_set():
+            return
+        played.append(samples)
+
+    source = "Arma\nvirumque canō. Trōiae\nquī prīmus."
+    engine = Engine(synthesize, play, listener)
+    try:
+        engine.prepare(split_sentences(source), 0)
+        engine.play()
+        assert listener.done.wait(timeout=3)
+        assert played == ["Arma virumque canō.", "Trōiae quī prīmus."]
+        assert listener.errors == []
+    finally:
+        engine.shutdown()
+
+
 def test_seek_while_playing_jumps_to_that_sentence() -> None:
     listener = _Listener()
     events: list[tuple[str, str]] = []

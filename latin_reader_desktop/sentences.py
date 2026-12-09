@@ -5,11 +5,16 @@ Latin macrons sit in the Basic Multilingual Plane, so those indexes match Qt's
 UTF-16 cursor positions. :func:`python_index_to_qstring` covers the rare
 non-BMP character anyway.
 
-A sentence ends at ``.``, ``?``, ``!``, ``;``, an ellipsis, or a line break.
-Line breaks are boundaries so a heading or a verse line is spoken on its own.
-Blank lines are skipped. A period after a single letter, a number, or a short
-abbreviation (``M.``, ``etc.``, ``1.``) does not end a sentence when more text
-follows on the same line.
+A sentence ends at ``.``, ``?``, ``!``, ``;``, ``:``, or an ellipsis (``…``
+or ``...``). A closing quote or bracket after that mark stays with the
+sentence. A blank line (two or more newlines) also ends a sentence, and the
+blank line is skipped. A single newline, with any spaces or tabs around it,
+is a soft wrap: it stays inside the sentence so the highlight covers every
+wrapped line, and :func:`spoken_text` reads it as a space.
+
+A period after a single letter, a number, or a short abbreviation (``M.``,
+``etc.``, ``1.``) does not end a sentence when more text follows in the same
+paragraph.
 """
 
 from __future__ import annotations
@@ -115,7 +120,11 @@ class Sentence:
 
 
 def split_sentences(text: str) -> list[Sentence]:
-    """Return the sentences in ``text``, in order."""
+    """Return the sentences in ``text``, in order.
+
+    ``Sentence.start`` and ``Sentence.end`` are offsets into ``text`` after
+    newlines are normalized to ``\\n``. A soft wrap stays inside those offsets.
+    """
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     sentences: list[Sentence] = []
     length = len(text)
@@ -124,11 +133,14 @@ def split_sentences(text: str) -> list[Sentence]:
     while index < length:
         char = text[index]
         if char == "\n":
-            _emit(text, start, index, sentences)
-            index = _skip_space(text, index + 1, length)
-            start = index
+            if _paragraph_break_at(text, index):
+                _emit(text, start, index, sentences)
+                index = _skip_space(text, index, length)
+                start = index
+                continue
+            index += 1
             continue
-        if char in "?!;…" or (char == "." and _is_ellipsis(text, index)):
+        if char in "?!;:…" or (char == "." and _is_ellipsis(text, index)):
             index = _consume_ellipsis(text, index) if char == "." else index + 1
             index = _consume_closers(text, index, length)
             _emit(text, start, index, sentences)
@@ -144,6 +156,15 @@ def split_sentences(text: str) -> list[Sentence]:
         index += 1
     _emit(text, start, length, sentences)
     return sentences
+
+
+def spoken_text(text: str) -> str:
+    """The words to synthesize. A soft line break is one space.
+
+    Highlight offsets stay on the original characters. This only changes the
+    string sent to the voice.
+    """
+    return " ".join(text.split())
 
 
 def sentence_index_at(sentences: list[Sentence], position: int) -> int:
@@ -268,7 +289,7 @@ def _period_ends_sentence(text: str, index: int) -> bool:
     if _is_decimal(text, index):
         return False
     token = _token_before(text, index)
-    if _is_abbreviation_token(token) and _more_text_on_line(text, index + 1):
+    if _is_abbreviation_token(token) and _more_text_in_paragraph(text, index + 1):
         return False
     return True
 
@@ -301,15 +322,45 @@ def _is_abbreviation_token(token: str) -> bool:
     return len(folded) == 1 or folded in _ABBREVIATIONS
 
 
-def _more_text_on_line(text: str, index: int) -> bool:
+def _paragraph_break_at(text: str, index: int) -> bool:
+    """True when the newline at ``index`` belongs to a blank line.
+
+    Two or more newlines, with only whitespace between them, end a paragraph.
+    One newline is a soft wrap.
+    """
+    if index >= len(text) or text[index] != "\n":
+        return False
+    newlines = 0
+    cursor = index
     length = len(text)
-    while index < length and text[index] in " \t":
-        index += 1
-    while index < length and text[index] in _CLOSERS:
-        index += 1
-    while index < length and text[index] in " \t":
-        index += 1
-    return index < length and text[index] != "\n"
+    while cursor < length and text[cursor].isspace():
+        if text[cursor] == "\n":
+            newlines += 1
+            if newlines >= 2:
+                return True
+        cursor += 1
+    return False
+
+
+def _more_text_in_paragraph(text: str, index: int) -> bool:
+    """True when more sentence text follows before a blank line.
+
+    A single newline counts as a space. Closing quotes after the period do
+    not count as that text.
+    """
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char in " \t" or char in _CLOSERS:
+            index += 1
+            continue
+        if char == "\n":
+            if _paragraph_break_at(text, index):
+                return False
+            index += 1
+            continue
+        return True
+    return False
 
 
 def _fold(token: str) -> str:

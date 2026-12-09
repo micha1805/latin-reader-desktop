@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from latin_reader_desktop.sentences import Sentence
+from latin_reader_desktop.sentences import Sentence, spoken_text
 
 log = logging.getLogger(__name__)
 
@@ -235,7 +235,7 @@ class Engine:
             for index in range(start, len(sentences)):
                 if stop_event.is_set() or generation != self._generation:
                     return
-                text = " ".join(sentences[index].text.split())
+                text = spoken_text(sentences[index].text)
                 if not text:
                     continue
                 with self._synth_lock:
