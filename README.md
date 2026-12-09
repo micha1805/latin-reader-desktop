@@ -81,6 +81,11 @@ If something goes wrong, details are written to:
 - While audio is playing or paused, the text is locked. Click another sentence to jump there.
 - When the passage finishes, **Play** starts again from the top.
 - A sentence ends at `.` `?` `!` `;` `:` or an ellipsis (`…` or `...`). A closing quote or bracket after that mark stays with the sentence, as in `est."`. A blank line ends a sentence too, and the blank line is skipped. A single line break inside a paragraph is read as a space, so pasted text that wraps at the edge of the page stays one sentence. The highlight covers the whole sentence, including the wrapped lines. A period after a single letter, a number, or a short form such as `M.` or `etc.` stays with the rest of the paragraph.
+- **Voice settings**, under the text, opens five sliders. **Speed** is slower on the left and faster on the right; 100% is the normal pace. **Expressiveness** and **Rhythm variation** start at the voice file's own values. **Comma pause** (0.25 seconds) is a breath after each comma. **Sentence pause** (0.6 seconds) is the silence after each sentence. **Reset to defaults** puts those back. The choices are remembered. A change applies to the next sentences; the one already playing finishes as it is. Pause and Stop still work during a pause.
 - **Playback → Play / Pause** is Command-Return. **Playback → Stop** is Command-Period.
 
 The app sends the spelling, including macrons, to your Piper voice. Pronunciation is whatever that voice does.
+
+## Roadmap
+
+- **Voice picker:** choose the reading voice from a list of installed voice models (for example several Piper voices in the `models` folder or in Application Support), instead of a single model.
