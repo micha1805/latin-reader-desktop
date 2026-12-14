@@ -9,6 +9,7 @@ import pytest
 from latin_reader_desktop.voice_settings import (
     COMMA_PAUSE_DEFAULT,
     LENGTH_SCALE_DEFAULT,
+    NOISE_REMOVAL_DEFAULT,
     NOISE_SCALE_FALLBACK,
     NOISE_W_FALLBACK,
     SENTENCE_PAUSE_DEFAULT,
@@ -95,6 +96,7 @@ def test_first_launch_matches_the_reference_pace_and_ignores_model_length_scale(
     assert voice.sentence_pause == SENTENCE_PAUSE_DEFAULT == 0.6
     assert voice.noise_scale == 0.4
     assert voice.noise_w_scale == 0.55
+    assert voice.noise_removal is NOISE_REMOVAL_DEFAULT is True
 
 
 def test_missing_inference_values_use_piper_fallbacks() -> None:
@@ -120,6 +122,7 @@ def test_settings_persist_and_reset_restores_the_reference_pace(tmp_path) -> Non
     prefs.set_noise_w_scale(1.4)
     prefs.set_comma_pause(0.9)
     prefs.set_sentence_pause(1.5)
+    prefs.set_noise_removal(False)
 
     again = VoicePreferences(store, defaults)
     voice = again.resolved()
@@ -128,6 +131,7 @@ def test_settings_persist_and_reset_restores_the_reference_pace(tmp_path) -> Non
     assert voice.noise_w_scale == pytest.approx(1.4)
     assert voice.comma_pause == pytest.approx(0.9)
     assert voice.sentence_pause == pytest.approx(1.5)
+    assert voice.noise_removal is False
 
     again.reset()
     restored = VoicePreferences(store, defaults).resolved()
@@ -136,6 +140,7 @@ def test_settings_persist_and_reset_restores_the_reference_pace(tmp_path) -> Non
     assert restored.sentence_pause == 0.6
     assert restored.noise_scale == 0.4
     assert restored.noise_w_scale == 0.2
+    assert restored.noise_removal is True
 
 
 def test_a_missing_or_broken_voice_json_falls_back(tmp_path) -> None:
@@ -174,8 +179,10 @@ def test_qsettings_store_remembers_values_without_a_window(tmp_path) -> None:
     defaults = ModelVoiceDefaults(0.5, 0.3)
     prefs = VoicePreferences(store, defaults)
     assert prefs.resolved().length_scale == 1.0
+    assert prefs.resolved().noise_removal is True
     prefs.set_sentence_pause(1.25)
     prefs.set_length_scale(1.2)
+    prefs.set_noise_removal(False)
 
     reloaded = VoicePreferences(
         QtSettingsStore(QSettings(str(ini), QSettings.Format.IniFormat)),
@@ -186,6 +193,7 @@ def test_qsettings_store_remembers_values_without_a_window(tmp_path) -> None:
     assert voice.sentence_pause == pytest.approx(1.25)
     assert voice.comma_pause == pytest.approx(0.25)
     assert voice.noise_scale == pytest.approx(0.5)
+    assert voice.noise_removal is False
     reloaded.reset()
     reset = VoicePreferences(
         QtSettingsStore(QSettings(str(ini), QSettings.Format.IniFormat)),
@@ -194,3 +202,4 @@ def test_qsettings_store_remembers_values_without_a_window(tmp_path) -> None:
     assert reset.length_scale == 1.0
     assert reset.sentence_pause == pytest.approx(0.6)
     assert reset.noise_w_scale == pytest.approx(0.3)
+    assert reset.noise_removal is True

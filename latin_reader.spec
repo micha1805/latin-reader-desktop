@@ -4,6 +4,10 @@
 The user's voice files are loaded from disk at runtime. They are filtered out
 of the collected package data so a stray .onnx next to a library cannot be
 copied into the app.
+
+soxr resamples each sentence to 48 kHz before noise removal. The deep-filter
+program is not a Python package. The app looks it up at runtime and does not
+bundle that program.
 """
 
 import os
@@ -14,7 +18,7 @@ datas = []
 binaries = []
 hiddenimports = []
 
-for package in ("piper_tts", "onnxruntime", "sounddevice", "numpy"):
+for package in ("piper_tts", "onnxruntime", "sounddevice", "numpy", "soxr"):
     try:
         package_datas, package_binaries, package_hidden = collect_all(package)
     except Exception as exc:

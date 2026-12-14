@@ -1,5 +1,8 @@
 """Voice sliders: speed, expressiveness, rhythm, and the two pauses.
 
+Noise removal is a checkbox, on unless the user turns it off. It is not a
+Piper parameter. The synthesis worker reads it with the other saved values.
+
 Reset and a first launch use the pace Michel liked: Piper ``length_scale``
 exactly 1.0 (not the value stored in the voice file), a quarter-second pause
 after a comma, and a 0.6 second pause after a sentence. Expressiveness and
@@ -39,11 +42,15 @@ COMMA_PAUSE_MAX = 1.0
 SENTENCE_PAUSE_DEFAULT = 0.6
 SENTENCE_PAUSE_MAX = 2.0
 
+# DeepFilterNet after each sentence. On until the user turns it off.
+NOISE_REMOVAL_DEFAULT = True
+
 _KEY_LENGTH = "voice/length_scale"
 _KEY_COMMA = "voice/comma_pause"
 _KEY_SENTENCE = "voice/sentence_pause"
 _KEY_NOISE = "voice/noise_scale"
 _KEY_NOISE_W = "voice/noise_w_scale"
+_KEY_NOISE_REMOVAL = "voice/noise_removal"
 
 # A comma, then any closing quotes or brackets, then whitespace.
 _CLAUSE_BREAK = re.compile(r",([\"'”’»›)\]}]*)\s+")
@@ -59,13 +66,14 @@ class ModelVoiceDefaults:
 
 @dataclass(frozen=True, slots=True)
 class ResolvedVoice:
-    """Numbers actually passed to Piper and to the silence inserter."""
+    """Numbers passed to Piper, the pauses, and whether DeepFilterNet runs after."""
 
     length_scale: float
     noise_scale: float
     noise_w_scale: float
     comma_pause: float
     sentence_pause: float
+    noise_removal: bool
 
 
 class DictStore:
@@ -122,6 +130,7 @@ class VoicePreferences:
         )
         self._noise = _optional_stored_float(store, _KEY_NOISE, 0.0, NOISE_SCALE_MAX)
         self._noise_w = _optional_stored_float(store, _KEY_NOISE_W, 0.0, NOISE_W_MAX)
+        self._noise_removal = _stored_bool(store, _KEY_NOISE_REMOVAL, NOISE_REMOVAL_DEFAULT)
 
     def resolved(self) -> ResolvedVoice:
         """Current values. Unset noise fields use the voice file."""
@@ -134,6 +143,7 @@ class VoicePreferences:
                 noise_w_scale=noise_w,
                 comma_pause=self._comma,
                 sentence_pause=self._sentence,
+                noise_removal=self._noise_removal,
             )
 
     def set_model_defaults(self, model: ModelVoiceDefaults) -> bool:
@@ -159,19 +169,27 @@ class VoicePreferences:
     def set_sentence_pause(self, value: float) -> None:
         self._set_required(_KEY_SENTENCE, value, 0.0, SENTENCE_PAUSE_MAX, "_sentence")
 
+    def set_noise_removal(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        with self._lock:
+            self._noise_removal = enabled
+        self._store.set(_KEY_NOISE_REMOVAL, "1" if enabled else "0")
+
     def reset(self) -> None:
-        """Restore the reference pace. Noise goes back to the voice file."""
+        """Restore the reference pace. Noise removal turns back on."""
         with self._lock:
             self._length = LENGTH_SCALE_DEFAULT
             self._comma = COMMA_PAUSE_DEFAULT
             self._sentence = SENTENCE_PAUSE_DEFAULT
             self._noise = None
             self._noise_w = None
+            self._noise_removal = NOISE_REMOVAL_DEFAULT
         self._store.set(_KEY_LENGTH, _format_stored(LENGTH_SCALE_DEFAULT))
         self._store.set(_KEY_COMMA, _format_stored(COMMA_PAUSE_DEFAULT))
         self._store.set(_KEY_SENTENCE, _format_stored(SENTENCE_PAUSE_DEFAULT))
         self._store.delete(_KEY_NOISE)
         self._store.delete(_KEY_NOISE_W)
+        self._store.set(_KEY_NOISE_REMOVAL, "1" if NOISE_REMOVAL_DEFAULT else "0")
 
     def _set_required(self, key: str, value: float, low: float, high: float, attr: str) -> None:
         value = _clamp(value, low, high)
@@ -349,6 +367,18 @@ def slider_to_unit(slider: int, maximum: float, steps: int) -> float:
     if steps <= 0:
         return 0.0
     return _clamp(slider / steps * maximum, 0.0, maximum)
+
+
+def _stored_bool(store: DictStore | QtSettingsStore, key: str, default: bool) -> bool:
+    raw = store.get(key)
+    if raw is None:
+        return default
+    text = raw.strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    return default
 
 
 def _stored_float(store: DictStore | QtSettingsStore, key: str, default: float, low: float, high: float) -> float:

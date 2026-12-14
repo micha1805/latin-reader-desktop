@@ -14,3 +14,7 @@ models/*
 
 LatinReader.log
 *.wav
+
+# The deep-filter program is installed on the Mac. Do not commit it.
+deep-filter
+deep-filter-*

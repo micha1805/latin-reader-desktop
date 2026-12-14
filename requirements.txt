@@ -4,4 +4,7 @@ PySide6-Essentials>=6.6
 piper-tts>=1.9
 sounddevice>=0.4.6
 numpy>=1.26
+# Resamples Piper's 22050 Hz audio to 48 kHz before DeepFilterNet.
+# The deep-filter program itself is not a Python package. See the README.
+soxr>=0.5
 pyinstaller>=6.3
