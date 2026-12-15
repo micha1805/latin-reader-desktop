@@ -28,8 +28,10 @@ def test_gitignore_blocks_voice_files_anywhere_and_keeps_the_models_readme() -> 
         "models/orberg.onnx.json",
         "voice.onnx",
         "notes/voice.onnx.json",
+        "deep-filter",
+        "deep-filter-0.5.6-aarch64-apple-darwin",
     ]
-    kept = ["models/README.md", "README.md", "run.sh"]
+    kept = ["models/README.md", "README.md", "run.sh", "latin_reader_desktop/noise_filter.py"]
     for path in ignored:
         assert _is_ignored(path), path
     for path in kept:
@@ -40,6 +42,8 @@ def test_pyinstaller_spec_drops_onnx_files_and_does_not_name_the_voice() -> None
     spec = (ROOT / "latin_reader.spec").read_text(encoding="utf-8")
     script = (ROOT / "build_mac_app.sh").read_text(encoding="utf-8")
     assert 'endswith(".onnx")' in spec
+    assert "soxr" in spec
+    assert "deep-filter" in spec
     assert "orberg" not in spec
     assert "models/" not in spec
     assert "The voice model is not inside the app." in script

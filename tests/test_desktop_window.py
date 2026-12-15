@@ -85,3 +85,31 @@ def test_voice_settings_open_at_the_reference_pace_and_reset(qapp) -> None:
     assert window._preferences.resolved().sentence_pause == 0.6
     assert window.voice_settings_panel.speed_value.text() == "100%"
     window.close()
+
+
+def test_noise_removal_starts_on_and_reset_turns_it_back_on(qapp) -> None:
+    window = MainWindow()
+    window.show()
+    qapp.processEvents()
+    assert window.voice_settings_panel.noise_checkbox.isChecked()
+    assert window.noise_action.isChecked()
+    assert window._preferences.resolved().noise_removal is True
+
+    window.noise_action.setChecked(False)
+    qapp.processEvents()
+    assert window.voice_settings_panel.noise_checkbox.isChecked() is False
+    assert window._preferences.resolved().noise_removal is False
+
+    window.voice_settings_panel.noise_checkbox.setChecked(True)
+    qapp.processEvents()
+    assert window.noise_action.isChecked()
+    assert window._preferences.resolved().noise_removal is True
+
+    window.voice_settings_panel.noise_checkbox.setChecked(False)
+    qapp.processEvents()
+    window.voice_settings_panel.reset_button.click()
+    qapp.processEvents()
+    assert window.voice_settings_panel.noise_checkbox.isChecked()
+    assert window.noise_action.isChecked()
+    assert window._preferences.resolved().noise_removal is True
+    window.close()

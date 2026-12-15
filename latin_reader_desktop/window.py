@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, QSettings, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QPalette, QTextCursor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -34,6 +35,7 @@ from latin_reader_desktop.model_locator import (
     source_repo_root,
     voice_at,
 )
+from latin_reader_desktop.noise_filter import apply_noise_removal
 from latin_reader_desktop.player import play_pcm
 from latin_reader_desktop.sentences import (
     Sentence,
@@ -139,7 +141,7 @@ class _Settings:
 
 
 class VoiceSettingsPanel(QWidget):
-    """Five sliders and a reset button. Hidden until the user opens it."""
+    """Five sliders, a noise-removal checkbox, and a reset button. Hidden until opened."""
 
     changed = Signal()
 
@@ -192,10 +194,21 @@ class VoiceSettingsPanel(QWidget):
             200,
             self._on_sentence,
         )
+        self.noise_checkbox = QCheckBox("Noise removal")
+        self.noise_checkbox.setToolTip(
+            "Clean each sentence with DeepFilterNet before it plays. "
+            "The audio is resampled to 48 kHz, which DeepFilterNet expects, "
+            "and the level is limited so it does not clip. "
+            "Turn this off to hear the voice unchanged. "
+            "If deep-filter is not installed, the voice still plays."
+        )
+        self.noise_checkbox.setAccessibleName("Noise removal")
+        self.noise_checkbox.toggled.connect(self._on_noise)
+        layout.addWidget(self.noise_checkbox)
         self.reset_button = QPushButton("Reset to defaults")
         self.reset_button.setToolTip(
             "Speed 100%, comma pause 0.25 seconds, sentence pause 0.6 seconds, "
-            "and the voice file's own expressiveness and rhythm."
+            "the voice file's own expressiveness and rhythm, and noise removal on."
         )
         self.reset_button.clicked.connect(self._on_reset)
         layout.addWidget(self.reset_button, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -236,6 +249,9 @@ class VoiceSettingsPanel(QWidget):
                 unit_to_slider(voice.sentence_pause, SENTENCE_PAUSE_MAX, 200),
                 format_seconds(voice.sentence_pause),
             )
+            self.noise_checkbox.blockSignals(True)
+            self.noise_checkbox.setChecked(voice.noise_removal)
+            self.noise_checkbox.blockSignals(False)
         finally:
             self._syncing = False
 
@@ -316,6 +332,12 @@ class VoiceSettingsPanel(QWidget):
             return
         self._preferences.set_sentence_pause(slider_to_unit(slider_value, SENTENCE_PAUSE_MAX, 200))
         self.sentence_value.setText(format_seconds(self._preferences.resolved().sentence_pause))
+        self.changed.emit()
+
+    def _on_noise(self, checked: bool) -> None:
+        if self._syncing:
+            return
+        self._preferences.set_noise_removal(bool(checked))
         self.changed.emit()
 
     def _on_reset(self) -> None:
@@ -401,7 +423,9 @@ class MainWindow(QMainWindow):
         self.voice_settings_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.voice_settings_button.setArrowType(Qt.ArrowType.RightArrow)
         self.voice_settings_button.setAutoRaise(True)
-        self.voice_settings_button.setToolTip("Speed, pauses, and how varied the voice sounds.")
+        self.voice_settings_button.setToolTip(
+            "Speed, pauses, how varied the voice sounds, and noise removal."
+        )
         self.voice_settings_button.toggled.connect(self._on_voice_toggle)
         self.voice_settings_panel.setVisible(False)
         self.voice_settings_panel.changed.connect(self._on_voice_settings_changed)
@@ -446,10 +470,21 @@ class MainWindow(QMainWindow):
         playback.addAction(stop_action)
 
         voice = self.menuBar().addMenu("Voice")
+        self.noise_action = QAction("Noise removal", self)
+        self.noise_action.setCheckable(True)
+        self.noise_action.setChecked(self._preferences.resolved().noise_removal)
+        self.noise_action.setToolTip(
+            "Clean each sentence with DeepFilterNet before it plays. "
+            "The same switch is in Voice settings."
+        )
+        self.noise_action.setStatusTip(self.noise_action.toolTip())
+        self.noise_action.toggled.connect(self._on_noise_menu)
         choose = QAction("Choose voice model…", self)
         choose.triggered.connect(self._choose_model)
         where = QAction("Where is the voice?", self)
         where.triggered.connect(self._show_voice_help)
+        voice.addAction(self.noise_action)
+        voice.addSeparator()
         voice.addAction(choose)
         voice.addAction(where)
 
@@ -466,7 +501,25 @@ class MainWindow(QMainWindow):
         synth = self._synth
         if synth is None:
             raise RuntimeError("No voice is loaded. Use Voice → Choose voice model…")
-        return synth.synthesize(text, self._preferences.resolved())
+        voice = self._preferences.resolved()
+        samples, sample_rate = synth.synthesize(text, voice)
+        # The engine calls this on the synthesis worker, ahead of playback.
+        return apply_noise_removal(samples, sample_rate, voice.noise_removal)
+
+    def _on_noise_menu(self, checked: bool) -> None:
+        checkbox = self.voice_settings_panel.noise_checkbox
+        if checkbox.isChecked() != checked:
+            checkbox.setChecked(checked)
+            return
+        self.voice_settings_panel._on_noise(checked)
+
+    def _sync_noise_menu(self) -> None:
+        action = getattr(self, "noise_action", None)
+        if action is None:
+            return
+        action.blockSignals(True)
+        action.setChecked(self._preferences.resolved().noise_removal)
+        action.blockSignals(False)
 
     def _current_model(self) -> VoiceModel | None:
         return resolve_voice(
@@ -590,6 +643,7 @@ class MainWindow(QMainWindow):
 
     def _on_voice_settings_changed(self) -> None:
         """The sentence already playing keeps its audio. Later ones are made again."""
+        self._sync_noise_menu()
         self._invalidate_timer.start()
 
     def _on_play_pause(self) -> None:

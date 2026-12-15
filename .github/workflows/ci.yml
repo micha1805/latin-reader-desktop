@@ -16,6 +16,6 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install test tools
-        run: pip install pytest
+        run: pip install pytest numpy soxr
       - name: Run tests
         run: pytest
